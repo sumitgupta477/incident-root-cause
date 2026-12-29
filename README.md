@@ -72,7 +72,7 @@ The scorecard reads the right answers from `# FAULT` comments in the shop. The i
 
 - It reads traces only, not logs or metrics.
 - The probe supports Flask with psycopg 3. Spans from other OpenTelemetry apps are accepted, but without the probe's extra fields it can't name lines or detect discarded rows.
-- You choose the healthy and incident periods; it doesn't detect incidents by itself.
+- You choose the healthy and incident periods; it doesn't detect incidents by itself. If many bad requests are in the healthy period, it can miss the cause.
 - It has been scored on one fault at a time, in one demo app, written alongside it. It hasn't been tested on faults it wasn't designed for.
 - Thresholds are fixed numbers at the top of `investigate.py`.
 

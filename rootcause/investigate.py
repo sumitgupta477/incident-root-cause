@@ -17,7 +17,8 @@ import statistics
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
 
-# An endpoint is a symptom if p95 at least doubles AND rises by this many ms,
+# An endpoint is a symptom if p95 or the median doubles AND rises by this many ms
+# (the median still works when a few bad requests leak into the healthy period),
 # or if this share of its requests newly fail.
 SLOWER_RATIO, SLOWER_MS, FAILING_SHARE = 2.0, 30.0, 0.05
 MIN_REQUESTS = 5          # fewer than this is noise
@@ -127,6 +128,9 @@ class Period:
     def p95(self, endpoint):
         return _p95([s.ms for s in self.requests[endpoint]])
 
+    def median(self, endpoint):
+        return _median([s.ms for s in self.requests[endpoint]])
+
     def failing(self, endpoint):
         spans = self.requests[endpoint]
         bad = sum(1 for s in spans if s.error or int(s.attrs.get("http.response.status_code", 0)) >= 500)
@@ -169,7 +173,9 @@ def _find_symptoms(before, now):
             continue
         p0, p1 = before.p95(endpoint), now.p95(endpoint)
         f0, f1 = before.failing(endpoint), now.failing(endpoint)
-        if (p1 > p0 * SLOWER_RATIO and p1 - p0 > SLOWER_MS) or f1 - f0 > FAILING_SHARE:
+        m0, m1 = before.median(endpoint), now.median(endpoint)
+        slower = any(b > a * SLOWER_RATIO and b - a > SLOWER_MS for a, b in ((p0, p1), (m0, m1)))
+        if slower or f1 - f0 > FAILING_SHARE:
             symptoms.append(Symptom(*endpoint, p0, p1, f0, f1))
     return sorted(symptoms, key=lambda s: s.p95_now_ms - s.p95_before_ms, reverse=True)
 
@@ -179,7 +185,7 @@ def _suspect_lines(endpoint, before, now):
     old, new = before.lines(endpoint), now.lines(endpoint)
     # Compare by query, not line number, so an unrelated edit above it is fine.
     old_by_query = {(k[0], k[3]): v for k, v in old.items()}
-    added = (now.p95(endpoint) - before.p95(endpoint)) * now.rate(endpoint)
+    added = (now.median(endpoint) - before.median(endpoint)) * now.rate(endpoint)
     for (file, function, line, query), w in new.items():
         o = old_by_query.get((file, query))
         o_calls, o_rows = (o.share_calls, o.share_rows) if o else (0, 0)
